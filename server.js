@@ -245,5 +245,5 @@ setInterval(() => guard('time', () => {
 const bye = () => ACC.flush().finally(() => process.exit(0));
 process.on('SIGTERM', bye); process.on('SIGINT', bye);
 
-server.listen(PORT, () => console.log(`搭Lift遊戲 running: http://localhost:${PORT}`));
+server.listen(PORT, '127.0.0.1', () => console.log(`搭Lift遊戲 running: http://localhost:${PORT}`));
 ACC.load();
