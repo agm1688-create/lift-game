@@ -840,7 +840,7 @@ function startGame(myName, role = 'player', memberToken = '') {
     $('phoneUI').classList.remove('hidden');
     const d = new Date(); $('phClock').textContent = d.toTimeString().slice(0, 5);
     $('phAlt').textContent = `目前高度 ${fmtAlt(P.pos.y)}`;
-    $('phList').innerHTML = `<li>${myName}（你）</li>` + [...remotes.values()].map(r => `<li>${r.name}</li>`).join('');
+    $('phList').innerHTML = `<li>${myName}（你）</li>` + [...remotes.values()].map(r => `<li>${String(r.name).replace(/[<&>"]/g, '')}</li>`).join('');
   }
   $('phClose').onclick = () => $('phoneUI').classList.add('hidden');
 

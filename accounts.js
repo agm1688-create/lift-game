@@ -122,6 +122,12 @@ const fails = new Map();
 const blocked = ip => { const f = fails.get(ip); return f && f.n >= 6 && Date.now() - f.t < 60000; };
 const fail = ip => { const f = fails.get(ip) || { n: 0, t: 0 }; if (Date.now() - f.t > 60000) f.n = 0; f.n++; f.t = Date.now(); fails.set(ip, f); };
 
+// 同一個會員俾人試錯太多次（就算次次用唔同 IP）都要暫停。本身用開嘅機唔受影響，費事俾人玩到登入唔到
+const NAME_FAILS = 10, NAME_MS = 15 * 60000, nameFails = new Map();
+const nameBlocked = (m, dev) => { const f = m && nameFails.get(m.id); return !!f && f.n >= NAME_FAILS && Date.now() - f.t < NAME_MS && !knownDev(m, dev); };
+const nameFail = m => { if (!m) return; const now = Date.now(); let f = nameFails.get(m.id); if (!f || now - f.t > NAME_MS) f = { n: 0, t: now }; f.n++; f.t = now; nameFails.set(m.id, f); };
+setInterval(() => { const now = Date.now(); for (const [k, f] of fails) if (now - f.t > 60000) fails.delete(k); for (const [k, f] of nameFails) if (now - f.t > NAME_MS) nameFails.delete(k); }, 60000).unref();
+
 // 會員名：中文、英文字母、數字，最多 10 個字
 const NAME_RE = /^[㐀-鿿A-Za-z0-9]{1,10}$/;
 const nameOK = n => NAME_RE.test(n);
@@ -130,6 +136,7 @@ const NAME_ERR = '會員名只可以用中文、英文字母同數字，最多 1
 // ---------- 記住邊部機登入過（忘記密碼：同一部機可以直接重設）----------
 const DEV_RE = /^[0-9a-f]{32}$/;
 const devHash = d => crypto.createHash('sha256').update('lift-dev:' + d).digest('hex').slice(0, 32);
+const knownDev = (m, dev) => DEV_RE.test(String(dev || '')) && (m.devs || []).includes(devHash(dev));
 function seenDev(m, dev) {
   if (!m || !DEV_RE.test(String(dev || ''))) return;
   const h = devHash(dev); m.devs = (m.devs || []).filter(x => x !== h); m.devs.push(h);
@@ -162,7 +169,9 @@ function login(name, pin, ip, dev) {
   if (pin === ADMIN_PW) return { ok: true, role: 'admin' };
   const m = byName(name || '');
   if (!m) { const a = S.apps.find(x => x.name.toLowerCase() === String(name || '').trim().toLowerCase()); if (a) return { ok: false, err: '你嘅申請仲未批准，請等管理員' }; }
-  if (!m || !pinOK(pin, m.pin)) { fail(ip); return { ok: false, err: '冇呢個會員，或者密碼唔啱' }; }
+  if (nameBlocked(m, dev)) return { ok: false, err: '呢個會員試錯密碼太多次，請等 15 分鐘再試，或者用平時嗰部機登入' };
+  if (!m || !pinOK(pin, m.pin)) { fail(ip); nameFail(m); return { ok: false, err: '冇呢個會員，或者密碼唔啱' }; }
+  nameFails.delete(m.id);
   if (!m.token) { m.token = crypto.randomBytes(16).toString('hex'); touch(); }
   seenDev(m, dev);
   return { ok: true, role: 'member', token: m.token, acct: acct(m) };

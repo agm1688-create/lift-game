@@ -14,9 +14,16 @@ const MIME = {
 };
 
 // ---------- 會員系統 API ----------
-const ipOf = req => String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim().replace(/^::ffff:/, '');
+// 真 IP：只信本機 Nginx 填嘅 X-Real-IP（冇就用 X-Forwarded-For 最後一個）。
+// X-Forwarded-For 第一個係對方自己填得到，用佢嘅話「試錯太多次」會俾人繞過
+function ipOf(req) {
+  const direct = String(req.socket.remoteAddress || '').replace(/^::ffff:/, '');
+  if (direct !== '127.0.0.1' && direct !== '::1') return direct;
+  const via = req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop();
+  return String(via || direct).trim().replace(/^::ffff:/, '').slice(0, 64);
+}
 const json = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
-function body(req) { return new Promise(r => { let d = ''; req.on('data', c => { d += c; if (d.length > 1e5) req.destroy(); }); req.on('end', () => { try { r(JSON.parse(d || '{}')); } catch { r({}); } }); }); }
+function body(req) { return new Promise(r => { let d = ''; req.on('data', c => { d += c; if (d.length > 1e5) req.destroy(); }); req.on('end', () => { let b = null; try { b = JSON.parse(d || '{}'); } catch { /* 壞 JSON */ } r(b && typeof b === 'object' ? b : {}); }); req.on('error', () => r({})); req.on('close', () => r({})); }); }
 async function api(req, res, p) {
   const ip = ipOf(req);
   if (req.method !== 'POST') return json(res, 405, { err: 'POST only' });
@@ -42,11 +49,12 @@ async function api(req, res, p) {
 }
 
 const server = http.createServer((req, res) => {
-  let p = decodeURIComponent(req.url.split('?')[0]);
+  let p; try { p = decodeURIComponent(req.url.split('?')[0]); } catch { p = '\0'; }
+  if (p.includes('\0')) { res.writeHead(400); return res.end(); }
   if (p.startsWith('/api/')) return api(req, res, p).catch(e => { console.error(e); json(res, 500, { err: '伺服器出錯' }); });
   if (p === '/') p = '/index.html';
   const file = path.normalize(path.join(PUB, p));
-  if (!file.startsWith(PUB)) { res.writeHead(403); return res.end(); }
+  if (!file.startsWith(PUB + path.sep)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {
     if (err) { res.writeHead(404); return res.end('Not found'); }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-cache' });
@@ -54,7 +62,23 @@ const server = http.createServer((req, res) => {
   });
 });
 
-const wss = new WebSocketServer({ server });
+const wss = new WebSocketServer({ server, maxPayload: 256 * 1024 });
+// 一個壞訊息唔可以整冧成個伺服器。錯誤最多每秒記一次
+let lastErrAt = 0;
+function guard(where, fn) {
+  try { return fn(); } catch (e) { const now = Date.now(); if (now - lastErrAt > 1000) { lastErrAt = now; console.error(where, e); } }
+}
+// 玩家傳嚟嘅文字會廣播俾其他人：將 < > " 換做全形，防止注入程式
+const FULL = { '<': '＜', '>': '＞', '"': '＂' };
+function deepClean(v, depth = 0) {
+  if (typeof v === 'string') return v.replace(/[<>"]/g, ch => FULL[ch]);
+  if (!v || typeof v !== 'object') return v;
+  if (depth > 8) return null;
+  if (Array.isArray(v)) return v.map(x => deepClean(x, depth + 1));
+  const o = {}; for (const k of Object.keys(v)) if (k !== '__proto__') o[deepClean(k)] = deepClean(v[k], depth + 1);
+  return o;
+}
+const okState = s => s && typeof s === 'object' && Array.isArray(s.p) && s.p.length >= 3 && s.p.slice(0, 3).every(Number.isFinite);
 
 // ---------- 世界狀態 ----------
 const MAX_FLOOR = 10000;
@@ -146,8 +170,11 @@ function broadcastLifts() { broadcast({ t: 'lifts', lifts, now: Date.now() }); }
 
 wss.on('connection', (ws, req) => {
   const id = nextId++, ip = ipOf(req);
-  ws.on('message', raw => {
+  ws.on('error', () => {});
+  ws.on('message', raw => guard('ws message', () => {
     let m; try { m = JSON.parse(raw); } catch { return; }
+    if (!m || typeof m !== 'object') return;
+    if (m.t !== 'rtc') m = deepClean(m); // 語音信令原封不動
     const now = Date.now();
     const me = players.get(id);
     switch (m.t) {
@@ -164,7 +191,7 @@ wss.on('connection', (ws, req) => {
         broadcast({ t: 'join', id, name, look }, id);
         break;
       }
-      case 'st': if (me) me.st = m.s; break;
+      case 'st': if (me && okState(m.s)) me.st = m.s; break;
       case 'ping': send(ws, { t: 'pong', c: m.c, now }); break;
       case 'beat': if (me) me.beat = now; break;
       case 'quizOK': if (me && me.link) ACC.quizOK(me.link).then(a => { if (a) send(ws, { t: 'acct', acct: a }); }); break;
@@ -185,12 +212,12 @@ wss.on('connection', (ws, req) => {
       }
       case 'rtc': { const to = players.get(m.to); if (to && me) send(to.ws, { t: 'rtc', from: id, data: m.data }); break; }
     }
-  });
+  }));
   ws.on('close', () => { const me = players.get(id); if (me && me.link) ACC.endSession(me.link); if (players.delete(id)) broadcast({ t: 'leave', id }); });
 });
 
 // 位置快照 10Hz；電梯 pendingOpen 處理
-setInterval(() => {
+setInterval(() => guard('snap', () => {
   const now = Date.now();
   for (const L of lifts) {
     if (L.pendingCall && !moving(L, now)) { L.pendingCall = false; L.pendingOpen = false; liftCmd(L, { cmd: 'call' }, now); broadcastLifts(); }
@@ -201,11 +228,11 @@ setInterval(() => {
   const snap = {};
   for (const [id, p] of players) if (p.st) snap[id] = p.st;
   broadcast({ t: 'snap', p: snap, m: { ty: mon.ty, hp: mon.hp, mx: mon.mx, x: +mon.x.toFixed(1), z: +mon.z.toFixed(1), r: +mon.r.toFixed(2), s: mon.s, t0: mon.t0, tg: mon.tgt } });
-}, 100);
+}), 100);
 
 // 會員遊戲時間：每 15 秒計一次（個 App 要喺前面、15 秒內有心跳先計）
 const TICK = 15; let tickN = 0;
-setInterval(() => {
+setInterval(() => guard('time', () => {
   const now = Date.now(); tickN++;
   for (const [, p] of players) {
     if (!p.link || now - p.beat > 40000) continue;
@@ -214,7 +241,7 @@ setInterval(() => {
     if (r.gone) { send(p.ws, { t: 'kicked' }); p.link = null; continue; }
     send(p.ws, { t: 'acct', acct: r.acct, timeup: r.timeup });
   }
-}, TICK * 1000);
+}), TICK * 1000);
 const bye = () => ACC.flush().finally(() => process.exit(0));
 process.on('SIGTERM', bye); process.on('SIGINT', bye);
 
