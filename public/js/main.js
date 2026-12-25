@@ -15,6 +15,7 @@ import { playMusic, currentMusic, TRACKS } from './music.js';
 import { buildBike, bikePose, buildCampers } from './vehicles.js';
 import { buildAirport, Flight, buildAircraft, AIR_KINDS, RUNWAY, isHeli } from './airport.js';
 import { buildWeapons } from './weapons.js';
+import { buildPolice } from './police.js';
 import { TOYS, TOY, toyModel, toyView } from './toys.js';
 import { buildArena, buildMech, animateMech, inStage, KAIJU, MECHS } from './arena.js';
 import { buildVillage, OX as VOX, OZ as VOZ } from './village.js';
@@ -423,6 +424,8 @@ function startGame(myName, role = 'player', memberToken = '') {
     onFull: () => { const now = performance.now(); if (now - fireMsgT > 6000) { fireMsgT = now; toast('🚒 消防處全部消防車出動晒！等佢哋救熄啲火先', 3000); } },
   });
   api.weapons = weapons;
+  // 機甲喺決戰場外面：警察包圍開槍（打唔穿機甲）
+  const police = buildPolice(scene, { sfx, toast, say, free: (x, z) => !nearCols(x, z, 2, false).some(c => x > c.min[0] - 1 && x < c.max[0] + 1 && z > c.min[2] - 1 && z < c.max[2] + 1 && c.max[1] > 0.6) });
   // 超級戰鬥直升機：停喺起點兩部 Lift 旁邊
   const APACHE = { x: 20, z: -9, yaw: Math.PI, c: '#4b5320' };   // 機頭向廣場：起飛時鏡頭喺後面，唔會俾樹遮住
   { const m = buildAircraft('apache', APACHE.c); m.position.set(APACHE.x, 0, APACHE.z); m.rotation.y = APACHE.yaw; scene.add(m);
@@ -1472,7 +1475,7 @@ function startGame(myName, role = 'player', memberToken = '') {
 
   // ================= 落晒所有交通工具（傳送 / 上堂 / 坐監之前用）=================
   function leaveAll(o = {}) {
-    if (P.seat) leaveRide(); if (P.flight && !o.keepFlight) endFlight(); if (P.mech) mechOff(); if (P.transit) endTransit(); if (P.pass) leavePass();
+    if (P.seat) leaveRide(); if (P.flight && !o.keepFlight) endFlight(); if (P.mech && !o.keepFlight) mechOff(); if (P.transit) endTransit(); if (P.pass) leavePass();
     if (P.boat) endBoat(false); if (P.shuttle) endShuttle(false); mtr.cancel(); sky.cancel(); P.cable = null;
     if (P.camper >= 0) { P.camper = -1; P.rideObj = null; }
     stowBike(); carjack.reset();
@@ -1837,7 +1840,9 @@ function startGame(myName, role = 'player', memberToken = '') {
   function mechOff(msg) {
     if (!P.mech) return; P.mech = null; myMech.visible = false; shieldMesh.visible = false; arena.fireBeam(null, null, false); $('mkShield').classList.remove('on');
     $('mechPanel').classList.add('hidden'); $('fightHud').classList.add('hidden');
-    api.teleport(arena.base.x, 0.1, arena.base.z); toast(msg || '🙂 變返人');
+    if (inStage(P.pos)) api.teleport(arena.base.x, 0.1, arena.base.z);   // 喺決戰場入面：返基地；喺外面：原地變返人
+    else { P.vy = Math.min(P.vy, 0); P.fallFrom = 0; }
+    toast(msg || '🙂 變返人');
   }
   // 盾牌（擋 80% 傷害）、極速閃避、噴射
   const shieldMesh = new THREE.Group();
@@ -1867,6 +1872,7 @@ function startGame(myName, role = 'player', memberToken = '') {
   function mechPunch() {
     const M = P.mech; if (!M || M.punchT > 0) return;
     M.punchT = 0.5; sfx.whoosh();
+    if (!inStage(P.pos)) return;   // 喺城市入面：只係揮拳
     if (!monSt || monSt.s === 'dead') return toast('👾 而家冇怪獸，等緊下一隻出嚟');
     // 近身就衝前：150 米內撳出拳會自動衝埋去怪獸面前
     const d0 = monDist();
@@ -1877,6 +1883,7 @@ function startGame(myName, role = 'player', memberToken = '') {
   }
   function mechBeam() {
     const M = P.mech; if (!M || M.beamCd > 0) return;
+    if (!inStage(P.pos)) { M.beamCd = 3; M.beamT = 0.8; sfx.alarm(0.3); return; }   // 喺城市入面：向前射光炮（只係睇，唔會打爛嘢）
     if (!monSt || monSt.s === 'dead') return toast('👾 而家冇怪獸，等緊下一隻出嚟');
     if (monDist() > 250) return toast(`光炮射程 250 米，怪獸喺 ${Math.round(monDist())} 米外，行近啲先射`);
     M.beamCd = 3; M.beamT = 0.8; sfx.alarm(0.3);
@@ -1895,7 +1902,8 @@ function startGame(myName, role = 'player', memberToken = '') {
   addEventListener('keydown', e => { if (e.target.tagName === 'INPUT') return; if (e.code === 'KeyF') { if (P.mech) mechPunch(); else doPunch(); } if (e.code === 'KeyR') mechBeam(); });
   function mechUpdate(dt, moving) {
     const M = P.mech;
-    if (!inStage(P.pos)) return mechOff('🙂 行出咗決戰場，變返人');
+    const outNow = !inStage(P.pos);
+    if (outNow !== !!M.out) { M.out = outNow; $('fightHud').classList.toggle('hidden', outNow); toast(outNow ? '🤖 機甲飛出咗決戰場！可以喺城市周圍行、撳「跳」噴射飛\n撳「🔙 變返人」就喺原地落機甲' : '⚔ 返返入怪獸決戰場', 4500); }
     M.punchT -= dt; M.beamT -= dt; M.beamCd -= dt; M.dashCd -= dt; M.jetT -= dt;
     if (P.pos.y > 140 && P.vy > 0) P.vy = 0;
     shieldMesh.visible = M.shield; if (M.shield) { shieldMesh.position.set(P.pos.x + Math.sin(P.face) * 7, P.pos.y + 16, P.pos.z + Math.cos(P.face) * 7); shieldMesh.rotation.set(0, P.face, 0); }
@@ -1903,7 +1911,8 @@ function startGame(myName, role = 'player', memberToken = '') {
     if (monSt && monSt.s !== 'dead') { const dx = P.pos.x - arena.mon.pos.x, dz = P.pos.z - arena.mon.pos.z, d = Math.hypot(dx, dz); if (d < 28 && d > 0.01) { P.pos.x += dx / d * (28 - d); P.pos.z += dz / d * (28 - d); } }
     myMech.position.copy(P.pos); myMech.rotation.set(0, P.face, 0);
     animateMech(myMech, moving, dt, Math.max(0, M.punchT), Math.max(0, M.beamT));
-    if (M.beamT > 0 && monSt && monSt.s !== 'dead') { const from = P.pos.clone().add(new V3(Math.sin(P.face) * 3, 19, Math.cos(P.face) * 3)); arena.fireBeam(from, arena.mon.pos.clone().add(new V3(0, 25, 0)), true); P.face = Math.atan2(arena.mon.pos.x - P.pos.x, arena.mon.pos.z - P.pos.z); }
+    if (M.beamT > 0 && M.out) { const from = P.pos.clone().add(new V3(Math.sin(P.face) * 3, 19, Math.cos(P.face) * 3)); arena.fireBeam(from, from.clone().add(new V3(Math.sin(P.face) * 160, -12, Math.cos(P.face) * 160)), true); }
+    else if (M.beamT > 0 && monSt && monSt.s !== 'dead') { const from = P.pos.clone().add(new V3(Math.sin(P.face) * 3, 19, Math.cos(P.face) * 3)); arena.fireBeam(from, arena.mon.pos.clone().add(new V3(0, 25, 0)), true); P.face = Math.atan2(arena.mon.pos.x - P.pos.x, arena.mon.pos.z - P.pos.z); }
     else arena.fireBeam(null, null, false);
     $('mkBeam').textContent = M.beamCd > 0 ? `⚡ ${Math.ceil(M.beamCd)}` : '⚡ 光炮';
     if (monSt) { $('khName').textContent = `👾 ${KAIJU[monSt.ty].name}${monSt.s === 'dead' ? '（已打低！等緊下一隻）' : ''}`; $('khBar').style.width = (100 * monSt.hp / monSt.mx) + '%'; }
@@ -2060,6 +2069,7 @@ function startGame(myName, role = 'player', memberToken = '') {
     // 武器：J 機炮、K 炸彈、L 火箭（手機用畫面掣）；小測期間唔會射
     { const fl = P.flight && !quiz.active() ? P.flight : null; wKeys.gun = wIn.gun || !!keys.KeyJ; wKeys.bomb = wIn.bomb || !!keys.KeyK; wKeys.rocket = wIn.rocket || !!keys.KeyL; weapons.update(dt, fl, wKeys); }
     bikeSpdEl.classList.toggle('hidden', !bikeOn);
+    police.update(dt, !!P.mech && !inStage(P.pos), P.pos, quiz.active());
     { const tr = traffic.update(dt, T, P.pos, bikeOn || jackOn);
       if (tr.red) redLight();
       if (tr.honk) { honkT -= dt; if (honkT <= 0) { honkT = 4; sfx.horn(); } } else honkT = 0.8; }
