@@ -97,6 +97,9 @@ const CSS = `
 #learnModal .lp button span.e { font-size:24px; } #learnModal .lp button b { display:block; font-size:16px; } #learnModal .lp button i { font-style:normal; font-size:14px; color:#b2ebf2; }
 #learnModal .lt { font-size:13px; opacity:.85; padding:0 12px 8px; }
 @media (max-height:500px) { #learnModal canvas { width:34%; } #learnModal .lp button { padding:5px 8px; } #learnModal .lp button span.e { font-size:18px; } #learnModal .lp button b { font-size:14px; } #learnBtn { bottom:100px; font-size:13px; padding:7px 10px; } }
+/* 變身機甲時唔好遮住光炮 / 變返人：電腦擺喺機甲掣上面，手機擺喺機甲掣左邊（手機上面嗰排掣會變兩行） */
+#mechPanel:not(.hidden) ~ #learnBtn { bottom:272px; }
+@media (max-height:500px) { #mechPanel:not(.hidden) ~ #learnBtn { bottom:118px; right:calc(224px + env(safe-area-inset-right)); } }
 `;
 
 export function buildLearn(api) {
