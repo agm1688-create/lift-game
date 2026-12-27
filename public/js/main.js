@@ -17,7 +17,7 @@ import { buildAirport, Flight, buildAircraft, AIR_KINDS, RUNWAY, isHeli } from '
 import { buildWeapons } from './weapons.js';
 import { buildPolice } from './police.js';
 import { TOYS, TOY, toyModel, toyView } from './toys.js';
-import { buildArena, buildMech, animateMech, inStage, KAIJU, MECHS } from './arena.js';
+import { buildArena, buildMech, animateMech, mechShots, inStage, KAIJU, MECHS } from './arena.js';
 import { buildVillage, OX as VOX, OZ as VOZ } from './village.js';
 import { HKG } from './hkg_data.js';
 import { PETS, PET_CATS, petIndex, buildPet, animatePet } from './pets.js';
@@ -1816,12 +1816,14 @@ function startGame(myName, role = 'player', memberToken = '') {
   // ================= 機甲 + 怪獸 =================
   let myMech = buildMech(0); myMech.visible = false; scene.add(myMech);
   let monSt = null;
-  // 揀機甲（3 揀 1）
+  const MECH_SPEED = 80;   // 米 / 秒：最快嘅怪獸係 8 米 / 秒（server.js KAIJU.sp），機甲快佢 10 倍
+  // 揀機甲（12 揀 1，有真模型預覽圖）
   function pickMech() {
     const el = $('mechCards'); el.innerHTML = '';
+    let shots = []; try { shots = mechShots(); } catch (e) { console.warn('機甲預覽圖畫唔到', e); }
     MECHS.forEach((m, k) => {
       const b = document.createElement('button'); b.className = 'mcard';
-      b.innerHTML = `<span class="sw" style="background:linear-gradient(135deg,${m.armor} 0 40%,${m.main} 40% 70%,${m.acc} 70%)"></span><b>${m.name}</b><small>${m.desc}</small>`;
+      b.innerHTML = `<img alt="" src="${shots[k] || ''}"><b>${m.name}</b><small>${m.desc}</small>`;
       b.onclick = () => { $('mechModal').classList.add('hidden'); toMech(k); };
       el.appendChild(b);
     });
@@ -1910,7 +1912,7 @@ function startGame(myName, role = 'player', memberToken = '') {
     jets.forEach(j => { j.visible = M.jetT > 0 || (!P.grounded && P.vy > 0); j.scale.y = 0.7 + Math.random() * 0.6; });
     if (monSt && monSt.s !== 'dead') { const dx = P.pos.x - arena.mon.pos.x, dz = P.pos.z - arena.mon.pos.z, d = Math.hypot(dx, dz); if (d < 28 && d > 0.01) { P.pos.x += dx / d * (28 - d); P.pos.z += dz / d * (28 - d); } }
     myMech.position.copy(P.pos); myMech.rotation.set(0, P.face, 0);
-    animateMech(myMech, moving, dt, Math.max(0, M.punchT), Math.max(0, M.beamT));
+    animateMech(myMech, moving, dt, Math.max(0, M.punchT), Math.max(0, M.beamT), !P.grounded);
     if (M.beamT > 0 && M.out) { const from = P.pos.clone().add(new V3(Math.sin(P.face) * 3, 19, Math.cos(P.face) * 3)); arena.fireBeam(from, from.clone().add(new V3(Math.sin(P.face) * 160, -12, Math.cos(P.face) * 160)), true); }
     else if (M.beamT > 0 && monSt && monSt.s !== 'dead') { const from = P.pos.clone().add(new V3(Math.sin(P.face) * 3, 19, Math.cos(P.face) * 3)); arena.fireBeam(from, arena.mon.pos.clone().add(new V3(0, 25, 0)), true); P.face = Math.atan2(arena.mon.pos.x - P.pos.x, arena.mon.pos.z - P.pos.z); }
     else arena.fireBeam(null, null, false);
@@ -1945,7 +1947,7 @@ function startGame(myName, role = 'player', memberToken = '') {
     } else if (r.plane) r.plane.visible = false;
     if (s.mk) {
       if (!r.mech || r.mech.userData.style !== s.mk - 1) { if (r.mech) scene.remove(r.mech); r.mech = buildMech(s.mk - 1); scene.add(r.mech); }
-      r.mech.visible = true; r.mech.position.copy(r.pos); r.mech.rotation.set(0, r.face, 0); animateMech(r.mech, s.a === 1, dt, s.ma === 1 ? 0.25 : 0, s.ma === 2 ? 0.5 : 0);
+      r.mech.visible = true; r.mech.position.copy(r.pos); r.mech.rotation.set(0, r.face, 0); animateMech(r.mech, s.a === 1, dt, s.ma === 1 ? 0.25 : 0, s.ma === 2 ? 0.5 : 0, r.pos.y > 4);
       r.av.visible = false;
     } else { if (r.mech) r.mech.visible = false; r.av.visible = true; }
   }
@@ -1991,7 +1993,7 @@ function startGame(myName, role = 'player', memberToken = '') {
       bikeOn = nowBike; }
     if (carjack.driving() && isIndoors()) carjack.leave();
     const jackOn = !!carjack.driving();
-    const speed = P.mech ? 16 : (bikeOn ? 7.5 * bikeX : jackOn ? ({ fire: 20, truck: 20, bus: 18, minibus: 22 }[carjack.driving().kind] || 24) : 7.5) * (0.7 + 0.3 * P.scale);
+    const speed = P.mech ? MECH_SPEED : (bikeOn ? 7.5 * bikeX : jackOn ? ({ fire: 20, truck: 20, bus: 18, minibus: 22 }[carjack.driving().kind] || 24) : 7.5) * (0.7 + 0.3 * P.scale);
     const mv = fwd.multiplyScalar(iy * speed).addScaledVector(right, ix * speed);
     if (P.mech && P.mech.dash && P.mech.dash.t > 0) { mv.x += P.mech.dash.vx; mv.z += P.mech.dash.vz; P.mech.dash.t -= dt; }
     let turn = 0;
@@ -2042,9 +2044,9 @@ function startGame(myName, role = 'player', memberToken = '') {
         physics(dt, c.rotL(mv), c.cols);
         P.lp.copy(P.pos); c.toWorld(P.lp, P.pos);
         if (Math.abs(P.lp.x) > 1.6 || Math.abs(P.lp.z) > 4.6 || P.lp.y < 0.2) { P.camper = -1; P.rideObj = null; P.fallFrom = P.pos.y; toast(`🚶 落咗${c.name.slice(3)}`); }
-      } else if (bikeOn && bikeX > 3) {
-        // 電單車開到 6 / 9 倍：分幾細步計碰撞，費事穿牆
-        const n = Math.min(8, Math.ceil(Math.hypot(mv.x, mv.z) * dt / 0.6));
+      } else if (P.mech || (bikeOn && bikeX > 3)) {
+        // 機甲、電單車開到 6 / 9 倍：分幾細步計碰撞，費事穿牆
+        const n = Math.max(1, Math.min(8, Math.ceil(Math.hypot(mv.x, mv.z) * dt / 0.6)));   // 企定都要計一次，唔係就跳唔起 / 唔會落地
         for (let i = 0; i < n; i++) physics(dt / n, mv);
       } else physics(dt, mv);
       P.anim = !P.grounded && P.vy < -12 ? 2 : (mv.lengthSq() > 0.01 ? 1 : 0);
