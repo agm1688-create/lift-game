@@ -5,6 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import * as TX from './textures.js';
 import { AIRPORT, ARENA, TOWN, CHUNK, district } from './city.js';
 import { IM, signMat, sign, plant } from './interiors.js';
+import { buildHeli, buildJumbo, buildFighter, buildApache } from './aircraft.js';
 
 const V3 = THREE.Vector3;
 const std = (color, extra = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.6, ...extra });
@@ -54,97 +55,8 @@ export function buildPlane(color = '#e53935') {
   g.userData = { prop, seat: new V3(0, 1.15, 0.9), kind: 'plane' };
   return g;
 }
-export function buildHeli(color = '#1565c0') {
-  const g = new THREE.Group(), c = std(color, { metalness: 0.35 }), dark = std('#222'), glass = new THREE.MeshStandardMaterial({ color: '#8fd3ff', transparent: true, opacity: 0.5 });
-  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
-  add(new THREE.SphereGeometry(1.2, 16, 12), c, 0, 1.6, 0).scale.set(1, 0.95, 1.35);
-  add(new THREE.SphereGeometry(1.0, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.2), glass, 0, 1.6, 0.75, Math.PI / 2.4).scale.set(1, 1, 0.9);
-  add(new THREE.CylinderGeometry(0.15, 0.3, 4.5, 8), c, 0, 1.9, -3.2, Math.PI / 2);
-  add(new THREE.BoxGeometry(0.1, 1.0, 0.6), c, 0, 2.3, -5.3);
-  const tail = new THREE.Group(); tail.position.set(0.15, 2.3, -5.3); g.add(tail);
-  [0, Math.PI / 2].forEach(r => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.1, 0.1), dark); b.rotation.x = r; tail.add(b); });
-  add(new THREE.CylinderGeometry(0.1, 0.1, 0.5, 8), dark, 0, 2.85, 0);
-  const rotor = new THREE.Group(); rotor.position.set(0, 3.1, 0); g.add(rotor);
-  [0, Math.PI / 2].forEach(r => { const b = new THREE.Mesh(new THREE.BoxGeometry(9, 0.05, 0.3), dark); b.rotation.y = r; rotor.add(b); });
-  [-0.8, 0.8].forEach(x => { add(new THREE.BoxGeometry(0.1, 0.1, 3.4), dark, x, 0.1, 0); add(new THREE.BoxGeometry(0.08, 0.6, 0.08), dark, x, 0.4, 0.8); add(new THREE.BoxGeometry(0.08, 0.6, 0.08), dark, x, 0.4, -0.8); });
-  g.userData = { rotor, tail, seat: new V3(0, 0.95, 0.4), kind: 'heli' };
-  return g;
-}
-export function buildJumbo(color = '#c62828') {
-  const g = new THREE.Group(), w = std('#f5f5f5', { metalness: 0.3 }), c = std(color), eng = std('#b0bec5', { metalness: 0.6 }), win = std('#263238');
-  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
-  add(new THREE.CapsuleGeometry(3.2, 58, 8, 16), w, 0, 6.5, 0, Math.PI / 2);                          // 機身（約 68 米長）
-  add(new THREE.CapsuleGeometry(2.4, 16, 6, 12), w, 0, 8.6, 18, Math.PI / 2);                         // 上層駝峰
-  add(new THREE.BoxGeometry(6.5, 0.8, 50), c, 0, 5.2, 0);
-  [-1, 1].forEach(s => {
-    const wing = add(new THREE.BoxGeometry(30, 0.7, 9), w, s * 17, 5.5, -2, 0, s * -0.45, 0);
-    [10, 22].forEach(d => add(new THREE.CylinderGeometry(1.4, 1.2, 5.5, 14), eng, s * d, 3.6, 2 - d * 0.42, Math.PI / 2));
-    add(new THREE.BoxGeometry(11, 0.4, 4), w, s * 6, 8, -29, 0, s * -0.4, 0);
-  });
-  add(new THREE.BoxGeometry(0.6, 12, 8), c, 0, 13, -30);
-  for (let z = -24; z < 28; z += 1.8) [-1, 1].forEach(s => add(new THREE.BoxGeometry(0.06, 0.6, 0.5), win, s * 3.2, 7.4, z));
-  add(new THREE.BoxGeometry(3, 0.8, 0.1), win, 0, 9.5, 31.6, -0.6);
-  [[0, 27], [-4, -2], [4, -2], [-2, -2], [2, -2]].forEach(([x, z]) => { add(new THREE.CylinderGeometry(0.15, 0.15, 3, 6), std('#333'), x, 1.7, z); add(new THREE.CylinderGeometry(0.7, 0.7, 0.6, 12), std('#111'), x, 0.7, z, 0, 0, Math.PI / 2); });
-  g.userData = { seat: new V3(0.8, 7.6, 30), kind: 'jumbo' };
-  return g;
-}
-export function buildFighter(color = '#607d8b') {
-  const g = new THREE.Group(), c = std(color, { metalness: 0.5, roughness: 0.4 }), dark = std('#263238', { metalness: 0.5 });
-  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; g.add(o); return o; };
-  add(new THREE.CapsuleGeometry(0.9, 12, 6, 12), c, 0, 2.1, 0, Math.PI / 2);
-  add(new THREE.ConeGeometry(0.9, 3.5, 12), c, 0, 2.1, 8.2, Math.PI / 2);
-  add(new THREE.SphereGeometry(0.8, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#ffca28', transparent: true, opacity: 0.6, metalness: 0.6 }), 0, 2.8, 3.5).scale.set(0.9, 0.8, 2.2);
-  const wg = new THREE.BufferGeometry(); wg.setAttribute('position', new THREE.Float32BufferAttribute([-5.5, 0, -4, 5.5, 0, -4, 0, 0, 5], 3)); wg.setIndex([0, 1, 2, 2, 1, 0]); wg.computeVertexNormals();
-  add(wg, new THREE.MeshStandardMaterial({ color, metalness: 0.5, side: THREE.DoubleSide }), 0, 1.9, -1);
-  [-1, 1].forEach(s => { add(new THREE.BoxGeometry(0.15, 2.4, 2.4), c, s * 1.3, 3.4, -5.6, 0, 0, s * 0.3); add(new THREE.BoxGeometry(2.6, 0.12, 1.6), c, s * 1.9, 2.0, -6.2); });
-  add(new THREE.CylinderGeometry(0.75, 0.6, 1.2, 12), dark, 0, 2.1, -6.9, Math.PI / 2);
-  const flame = add(new THREE.ConeGeometry(0.6, 3, 12), new THREE.MeshBasicMaterial({ color: '#ff9100', transparent: true, opacity: 0.85 }), 0, 2.1, -8.8, -Math.PI / 2);
-  [[0, 5], [-1.6, -1.5], [1.6, -1.5]].forEach(([x, z]) => { add(new THREE.CylinderGeometry(0.08, 0.08, 1.4, 6), dark, x, 0.9, z); add(new THREE.CylinderGeometry(0.35, 0.35, 0.3, 10), std('#111'), x, 0.3, z, 0, 0, Math.PI / 2); });
-  g.userData = { seat: new V3(0, 2.0, 3.4), kind: 'fighter', flame };
-  return g;
-}
-// 超級戰鬥直升機（原創設計：雙人前後座、短翼火箭巢、機頭機炮、四片主旋翼）
-export function buildApache(color = '#4b5320') {
-  const g = new THREE.Group(), c = std(color, { metalness: 0.35, roughness: 0.55 }), dark = std('#1f2421', { metalness: 0.5 }), black = std('#111');
-  const glass = new THREE.MeshStandardMaterial({ color: '#3a5f6f', transparent: true, opacity: 0.6, metalness: 0.6, roughness: 0.1 });
-  const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0, p = g) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); o.castShadow = true; p.add(o); return o; };
-  add(new THREE.BoxGeometry(1.5, 1.6, 6.2), c, 0, 1.9, 0.2);                                         // 機身（窄身有角）
-  add(new THREE.CylinderGeometry(0.55, 0.75, 1.6, 6), c, 0, 1.75, 3.7, Math.PI / 2);                 // 機頭
-  add(new THREE.BoxGeometry(1.2, 0.75, 1.5), glass, 0, 2.95, 2.4, -0.18);                            // 前座艙罩（低）
-  add(new THREE.BoxGeometry(1.25, 0.9, 1.6), glass, 0, 3.15, 0.85, -0.12);                           // 後座艙罩（高啲）
-  add(new THREE.BoxGeometry(1.9, 1.0, 2.6), c, 0, 2.35, -0.6);                                       // 引擎艙
-  [-1, 1].forEach(s => add(new THREE.CylinderGeometry(0.42, 0.42, 1.8, 10), dark, s * 1.05, 2.55, -0.8, Math.PI / 2));   // 兩邊引擎
-  add(new THREE.CylinderGeometry(0.22, 0.45, 6.4, 8), c, 0, 2.3, -5.0, Math.PI / 2);                // 尾桁
-  add(new THREE.BoxGeometry(0.14, 2.1, 1.1), c, 0, 3.1, -8.0, -0.25);                                // 垂直尾翼
-  add(new THREE.BoxGeometry(2.6, 0.08, 0.7), c, 0, 2.3, -7.6);                                       // 水平尾翼
-  const tail = new THREE.Group(); tail.position.set(-0.25, 3.4, -8.1); g.add(tail);
-  [0, Math.PI / 4, Math.PI / 2, Math.PI * 3 / 4].forEach(r => { const b = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.6, 0.12), dark); b.rotation.x = r; tail.add(b); });
-  // 短翼 + 火箭巢 + 飛彈架
-  const pods = [];
-  [-1, 1].forEach(s => {
-    add(new THREE.BoxGeometry(2.4, 0.14, 0.9), c, s * 1.9, 1.9, 0.6, 0, 0, s * -0.06);
-    const pod = add(new THREE.CylinderGeometry(0.36, 0.36, 1.7, 12), dark, s * 1.75, 1.45, 0.75, Math.PI / 2);
-    add(new THREE.CylinderGeometry(0.3, 0.3, 0.02, 12), black, s * 1.75, 1.45, 1.61, Math.PI / 2);
-    for (let k = 0; k < 2; k++) add(new THREE.CylinderGeometry(0.1, 0.1, 1.3, 8), std('#d7ccc8'), s * (2.55 + k * 0.28), 1.6, 0.7, Math.PI / 2);
-    pods.push(new V3(s * 1.75, 1.45, 1.7)); pod.userData.side = s;
-  });
-  // 機頭機炮（轉塔）
-  add(new THREE.SphereGeometry(0.32, 10, 8), dark, 0, 1.0, 3.2);
-  add(new THREE.CylinderGeometry(0.07, 0.07, 1.5, 8), black, 0, 0.95, 4.0, Math.PI / 2);
-  // 主旋翼（四片）
-  add(new THREE.CylinderGeometry(0.16, 0.2, 0.7, 10), dark, 0, 3.2, -0.3);
-  const rotor = new THREE.Group(); rotor.position.set(0, 3.6, -0.3); g.add(rotor);
-  [0, Math.PI / 2].forEach(r => { const b = new THREE.Mesh(new THREE.BoxGeometry(12.5, 0.05, 0.38), black); b.rotation.y = r; rotor.add(b); });
-  // 起落架（兩個主輪 + 尾輪）
-  [-1, 1].forEach(s => { add(new THREE.BoxGeometry(0.1, 0.9, 0.1), dark, s * 1.0, 0.75, 1.6, 0, 0, s * 0.35); add(new THREE.CylinderGeometry(0.35, 0.35, 0.22, 12), black, s * 1.25, 0.35, 1.6, 0, 0, Math.PI / 2); });
-  add(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10), black, 0, 0.75, -7.4, 0, 0, Math.PI / 2);
-  // 機身號碼（原創，冇真實標誌）
-  const num = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.45), signMat('PH-28', color, '#e8e8e8', 'bold 70px sans-serif'));
-  num.position.set(0.76, 2.0, -2.2); num.rotation.y = Math.PI / 2; g.add(num);
-  const num2 = num.clone(); num2.position.x = -0.76; num2.rotation.y = -Math.PI / 2; g.add(num2);
-  g.userData = { rotor, tail, seat: new V3(0, 2.15, 0.85), kind: 'apache', gun: new V3(0, 0.95, 4.8), pods };
-  return g;
-}
+// 直升機、747、戰鬥機、超級戰鬥直升機：見 aircraft.js
+export { buildHeli, buildJumbo, buildFighter, buildApache };
 export function buildAircraft(kind, color) { return kind === 'heli' ? buildHeli(color) : kind === 'apache' ? buildApache(color) : kind === 'jumbo' ? buildJumbo(color) : kind === 'fighter' ? buildFighter(color) : buildPlane(color); }
 export const AIR_KINDS = ['plane', 'heli', 'jumbo', 'fighter', 'apache'];
 export const isHeli = k => k === 'heli' || k === 'apache';

@@ -1,6 +1,7 @@
 // 靜態世界：廣場、公廁、寵物店、獸醫、酒店、機房、天空/太空
 import * as THREE from 'three';
 import * as T from './textures.js';
+import { buildLake, buildCabin } from './lake.js';
 import { goldMat, itemMesh, buildShiba } from './avatar.js';
 import { altOfFloor, ISS_FLOOR, MACHINE_ROOM_Y } from './alt.js';
 import { nearRoute } from './vehicles.js';
@@ -256,44 +257,23 @@ export function buildWorld(scene, api) {
   inter([-22.5, 0, -12.4], 1.8, () => '🩺 幫寵物睇醫生', () => api.vet());
 
   // ---------- 柏熙酒店：見 hotel.js（20 層，可以行樓梯 / 搭 Lift）----------
-  // 表演湖 + 噴水池
-  const lake = { cx: 55, cz: -72, w: 120, d: 44 };
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(lake.w, lake.d), std('#1a6fa0', { metalness: 0.6, roughness: 0.1, transparent: true, opacity: 0.9 }));
-  water.rotation.x = -Math.PI / 2; water.position.set(lake.cx, 0.05, lake.cz); scene.add(water);
+  // 表演湖 + 音樂噴泉（見 lake.js）；北岸留多啲位俾酒店裙樓前面條路
+  const lake = { cx: 55, cz: -69, w: 120, d: 38 }, loopC = { cx: 55, cz: -72 };
+  updaters.push(buildLake(scene, lake));
   const rim = std('#e9dcc0');
   solid(lake.cx - lake.w / 2 - 0.6, 0, lake.cz - lake.d / 2 - 0.6, lake.cx + lake.w / 2 + 0.6, 0.6, lake.cz - lake.d / 2, rim);
   solid(lake.cx - lake.w / 2 - 0.6, 0, lake.cz + lake.d / 2, lake.cx + lake.w / 2 + 0.6, 0.6, lake.cz + lake.d / 2 + 0.6, rim);
   solid(lake.cx - lake.w / 2 - 0.6, 0, lake.cz - lake.d / 2, lake.cx - lake.w / 2, 0.6, lake.cz + lake.d / 2, rim);
   solid(lake.cx + lake.w / 2, 0, lake.cz - lake.d / 2, lake.cx + lake.w / 2 + 0.6, 0.6, lake.cz + lake.d / 2, rim);
-  const NJ = 14, PER = 70, fCount = NJ * PER;
-  const fGeo = new THREE.BufferGeometry(); const fPos = new Float32Array(fCount * 3); fGeo.setAttribute('position', new THREE.BufferAttribute(fPos, 3));
-  const fPts = new THREE.Points(fGeo, new THREE.PointsMaterial({ color: '#dff4ff', size: 0.6, transparent: true, opacity: 0.85, depthWrite: false }));
-  fPts.frustumCulled = false; scene.add(fPts);
-  updaters.push((dt, t) => {
-    for (let j = 0; j < NJ; j++) {
-      const jx = lake.cx - lake.w / 2 + 8 + j * ((lake.w - 16) / (NJ - 1)), jz = lake.cz;
-      const hgt = 14 + 10 * Math.max(0, Math.sin(t * 0.9 + j * 0.6));
-      for (let k = 0; k < PER; k++) {
-        const u = ((t * 0.6 + k / PER) % 1);
-        const sway = Math.sin(t * 0.7 + j) * 0.3;
-        const i3 = (j * PER + k) * 3;
-        fPos[i3] = jx + sway * u * 8 + Math.sin(k * 12.9) * 0.4 * u; fPos[i3 + 1] = 4 * hgt * u * (1 - u) + 0.1; fPos[i3 + 2] = jz + Math.cos(k * 7.1) * 0.4 * u;
-      }
-    }
-    fGeo.attributes.position.needsUpdate = true;
-  });
   // 金色纜車
-  const cabMat = goldMat;
-  const pathPt = (s) => new THREE.Vector3(lake.cx + Math.cos(s) * 66, 15, lake.cz + Math.sin(s) * 28);
+  const pathPt = (s) => new THREE.Vector3(loopC.cx + Math.cos(s) * 66, 15, loopC.cz + Math.sin(s) * 28);
   const cablePts = []; for (let i = 0; i <= 120; i++) cablePts.push(pathPt(i / 120 * Math.PI * 2));
   scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(cablePts), new THREE.LineBasicMaterial({ color: '#333' })));
   for (let i = 0; i < 8; i++) { const p = pathPt(i / 8 * Math.PI * 2); mesh(new THREE.CylinderGeometry(0.4, 0.6, 15.5, 8), std('#ddd'), p.x, 7.75, p.z); }
   const cabins = [];
   for (let i = 0; i < 12; i++) {
     const c = new THREE.Group(); scene.add(c);
-    const body = new THREE.Mesh(new THREE.SphereGeometry(1.4, 16, 12), cabMat); body.scale.set(1, 0.85, 1); body.position.y = -3; c.add(body);
-    const win = new THREE.Mesh(new THREE.SphereGeometry(1.42, 16, 6, 0, Math.PI * 2, Math.PI * 0.35, Math.PI * 0.2), std('#222', { roughness: 0.1 })); win.position.y = -3; win.scale.set(1, 0.85, 1); c.add(win);
-    mesh(new THREE.CylinderGeometry(0.05, 0.05, 2, 6), std('#333'), 0, -1, 0, c);
+    buildCabin(c);
     cabins.push(c);
   }
   updaters.push((dt, t) => cabins.forEach((c, i) => { const p = pathPt(t * 0.03 + i / cabins.length * Math.PI * 2); c.position.copy(p); }));
