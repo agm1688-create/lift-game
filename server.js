@@ -39,6 +39,14 @@ async function api(req, res, p) {
   if (!ACC.isAdmin(req.headers['x-admin'])) return json(res, 401, { err: '請重新登入管理員' });
   if (p === '/api/admin/quizlog') return json(res, 200, ACC.quizReport(b));
   if (p === '/api/admin/state') { const on = new Set(); for (const [, pl] of players) if (pl.link) on.add(pl.link.m.id); return json(res, 200, ACC.adminState(on)); }
+  // 🟢 實時在線：搭 Lift 自己嘅玩家 + 28 遊樂場所有遊戲嘅玩家
+  if (p === '/api/admin/live') {
+    const now = Date.now(), lift = [];
+    for (const [, pl] of players) lift.push({ ...(ACC.liveInfo(pl.link) || { id: 0, name: pl.name, role: 'admin' }), ip: pl.ip, since: pl.since, away: now - pl.beat > 40000 });
+    const pg = await ACC.liveCall('/api/ext/online');
+    return json(res, 200, { ok: true, now, lift, games: pg.ok ? pg.players : [], rules: pg.ok ? pg.rules : [], pgErr: pg.ok ? '' : pg.error || '連唔到 28 遊樂場' });
+  }
+  if (p === '/api/admin/livequiz') { const r = await ACC.liveCall('/api/ext/quiz', { k: b.k, name: b.name, free: b.free === null ? null : !!b.free }); return json(res, 200, r.ok ? { ok: true } : { err: r.error || '設定失敗' }); }
   if (p === '/api/admin/action') {
     const r = await ACC.adminAction(b);
     // 即時通知喺線嘅會員（例如加咗時間幣）
@@ -182,7 +190,7 @@ wss.on('connection', (ws, req) => {
         const name = String(m.name || '玩家').slice(0, 16);
         const look = m.look || {};
         const link = m.token ? ACC.startSession(m.token, ip) : null;
-        players.set(id, { ws, name, look, st: null, link, beat: now });
+        players.set(id, { ws, name, look, st: null, link, beat: now, since: now, ip });
         if (link) { const a = ACC.acctOf(link); send(ws, { t: 'acct', acct: a, timeup: a.timeLeft <= 0 }); }
         send(ws, {
           t: 'welcome', id, now, lifts, world,

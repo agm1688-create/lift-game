@@ -11,12 +11,21 @@ const MAX_SESSIONS = 3000;
 const PG_URL = (process.env.PLAYGROUND_URL || '').replace(/\/$/, '');
 let PG_KEY = process.env.PLAYGROUND_KEY || '';
 if (PG_URL && !PG_KEY && process.env.PLAYGROUND_KEY_FILE) { try { PG_KEY = fs.readFileSync(process.env.PLAYGROUND_KEY_FILE, 'utf8').trim(); } catch (e) { console.error('讀唔到 28 遊樂場鎖匙', e.message); } }
-async function pgCall(p, body) {
-  if (!PG_URL) return { ok: false, error: '未接駁 28 遊樂場' };
+async function pgCall(p, body, base = PG_URL, key = PG_KEY) {
+  if (!base) return { ok: false, error: '未接駁 28 遊樂場' };
   try {
-    const r = await fetch(PG_URL + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ext-Key': PG_KEY }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
+    const r = await fetch(base + p, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Ext-Key': key }, body: JSON.stringify(body), signal: AbortSignal.timeout(5000) });
     return await r.json();
   } catch (e) { return { ok: false, error: '連唔到 28 遊樂場' }; }
+}
+
+// 後台「實時在線」：問同一部機嘅 28 遊樂場邊個玩緊邊隻遊戲。冇設定 PLAYGROUND_URL 都用得（用預設位置），唔會因此開咗帳戶共用
+const LIVE_URL = PG_URL || 'http://127.0.0.1:3000';
+let liveKey = '';
+async function liveCall(p, body = {}) {
+  if (!liveKey) liveKey = PG_KEY;
+  if (!liveKey) { try { liveKey = fs.readFileSync(path.join(__dirname, '..', 'rumble-data', 'ext.key'), 'utf8').trim(); } catch { return { ok: false, error: '讀唔到 28 遊樂場鎖匙' }; } }
+  return pgCall(p, body, LIVE_URL, liveKey);
 }
 
 // 每位會員嘅小測設定：程度 1–6、地區 HK / TW、每隔幾多分鐘、科目 en / math / mix、要連續答啱幾多條、有冇提示
@@ -345,4 +354,6 @@ function adminAction(a) {
   touch(); return { ok: true, changed: m.id };
 }
 
-module.exports = { ready: () => ready, resetPin, quizLog, quizReport, load, flush, apply, login, resume, forgot, ssoLogin, syncGold, pgEnabled: () => !!PG_URL, byToken, startSession, tick, endSession, quizOK, exchange, acctOf, adminLogin, isAdmin, adminState, adminAction };
+const liveInfo = link => { const m = link && byId(link.m.id); return m ? { id: m.id, code: memberCode(m.id), name: m.name, role: roleOf(m) } : null; };
+
+module.exports = { liveCall, liveInfo, ready: () => ready, resetPin, quizLog, quizReport, load, flush, apply, login, resume, forgot, ssoLogin, syncGold, pgEnabled: () => !!PG_URL, byToken, startSession, tick, endSession, quizOK, exchange, acctOf, adminLogin, isAdmin, adminState, adminAction };

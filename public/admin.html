@@ -12,7 +12,7 @@
   header { background:#16263d; color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
   header h1 { font-size:18px; margin:0; flex:1; }
   header .st { font-size:13px; opacity:.85; }
-  main { max-width:1200px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  main { max-width:1200px; margin:0 auto; padding:16px; display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; }
   .card h2 { font-size:16px; margin:0 0 10px; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
@@ -37,6 +37,16 @@
   .hidden { display:none !important; }
   .sub { color:var(--mute); font-size:13px; }
   @media (max-width:600px) { main { padding:10px; } input { width:110px; } }
+  .lgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr)); gap:12px; }
+  .lgame { border:1px solid var(--line); border-radius:10px; overflow:hidden; align-self:start; }
+  .lgame h3 { margin:0; padding:8px 12px; font-size:15px; background:#eef6f0; display:flex; justify-content:space-between; }
+  .lp { display:flex; align-items:center; gap:10px; padding:8px 12px; border-top:1px solid var(--line); }
+  .lp > div { flex:1; min-width:0; overflow-wrap:anywhere; }
+  .lp .sub { font-size:12px; }
+  .sw { flex-direction:row; align-items:center; gap:7px; color:var(--ink); cursor:pointer; white-space:nowrap; min-height:32px; }
+  .sw input { appearance:none; width:40px; height:22px; padding:0; border:0; border-radius:11px; background:#a9b1bd; position:relative; cursor:pointer; flex:none; }
+  .sw input::after { content:''; position:absolute; left:2px; top:2px; width:18px; height:18px; border-radius:50%; background:#fff; transition:left .15s; }
+  .sw input:checked { background:var(--ok); } .sw input:checked::after { left:20px; } .sw input:focus-visible { outline:2px solid var(--acc); outline-offset:2px; }
   .code { font-family:ui-monospace,Consolas,monospace; background:#eef3fb; color:#1e4f9e; border-radius:6px; padding:1px 6px; font-size:12px; margin-right:6px; }
   .tag { display:inline-block; border-radius:6px; padding:1px 7px; font-size:12px; font-weight:600; }
   .tag.ok { background:#e6f4ea; color:#1e7e34; } .tag.bad { background:#fdecea; color:#b3261e; } .tag.pass { background:#e3f2fd; color:#1565c0; } .tag.wait { background:#fff3e0; color:#b45f06; } .tag.st { background:#f1f3f6; color:#555; }
@@ -56,6 +66,13 @@
   <header><h1>🛗 搭 Lift 遊戲 — 會員管理</h1><span class="st" id="status"></span><button class="s" id="btnOut">登出</button></header>
   <main>
     <div class="warn hidden" id="storeWarn">⚠️ 未連接資料庫：而家資料只係暫存喺伺服器，每次 deploy 或者伺服器重開都會清晒。請喺 Render 設定 DATABASE_URL。</div>
+
+    <section class="card" id="liveCard">
+      <h2>🟢 實時在線玩家 <span class="sub" id="lCount">載入緊…</span></h2>
+      <div class="lgrid" id="lBody"></div>
+      <div class="msg" id="lMsg"></div>
+      <details id="lRules" class="hidden"><summary class="sub" style="cursor:pointer">📝 已經設定過小測嘅 28 遊樂場玩家（<span id="lRulesN"></span>）</summary><div id="lRulesB"></div></details>
+    </section>
 
     <section class="card" id="helpCard">
       <h2>🙋 忘記密碼求助 <span class="sub" id="helpCount"></span></h2>
@@ -166,7 +183,7 @@ async function login() {
   if (!r.ok) return msg($('loginMsg'), r.err);
   token = r.token; sessionStorage.setItem('adminTok', token); $('pw').value = ''; show();
 }
-async function show() { $('login').classList.add('hidden'); $('app').classList.remove('hidden'); await refresh(true); }
+async function show() { $('login').classList.add('hidden'); $('app').classList.remove('hidden'); loadLive(); await refresh(true); }
 async function refresh(first) {
   if (!token) return;
   try { data = await call('api/admin/state'); } catch { return; }
@@ -263,6 +280,43 @@ $('btnSync').onclick = async () => {
   b.disabled = false; b.textContent = '🔄 同步到伺服器';
   if (r.ok) msg($('mMsg'), `✅ 已同步到伺服器（${r.storage === 'database' ? '資料庫' : '檔案'}）；喺線會員已經收到最新設定`, true);
 };
+// ---------- 實時在線玩家 ----------
+let live = null, liveBusy = 0;
+const ago = ms => { const m = Math.floor(Math.max(0, ms) / 60000); return m < 1 ? '啱啱入嚟' : m < 60 ? `玩咗 ${m} 分鐘` : `玩咗 ${Math.floor(m / 60)} 小時 ${m % 60} 分`; };
+const sw = (attr, need, who) => `<label class="sw"><input type="checkbox" role="switch" ${attr} aria-label="${esc(who)} 要小測"${need ? ' checked' : ''}><span>${need ? '要小測' : '免小測'}</span></label>`;
+async function loadLive() {
+  if (!token || liveBusy) return;
+  let r; try { r = await call('api/admin/live'); } catch { return; }
+  if (liveBusy) return;   // 改緊設定，等改完先更新
+  if (!r.ok) { $('lCount').textContent = '（' + (r.err || '載入失敗') + '）'; return; }
+  live = r; renderLive();
+}
+function renderLive() {
+  const G = new Map(), put = (name, html) => { if (!G.has(name)) G.set(name, []); G.get(name).push(html); };
+  for (const p of live.lift) put('28城市（搭 Lift）', `<div class="lp"><div><span class="dot ${p.away ? '' : 'on'}"></span>${p.code ? `<span class="code">${esc(p.code)}</span>` : ''}<b>${esc(p.name)}</b> <span class="sub">${p.id ? '會員' : '用管理員密碼登入'}</span><br><span class="sub num">${p.away ? '暫時離開 · ' : ''}${ago(live.now - p.since)} · ${esc(p.ip)}</span></div>${p.role === 'admin' ? '<span class="sub">👑 管理員免小測</span>' : sw(`data-lm="${p.id}"`, p.role !== 'noquiz', p.name)}</div>`);
+  for (const p of live.games) put(p.gameName, `<div class="lp"><div><span class="dot on"></span><b>${esc(p.name || '未改名')}</b> <span class="sub">${p.user ? '28 帳戶' : '訪客'}</span><br><span class="sub num">${ago(live.now - p.since)} · ${esc(p.ip)}</span></div>${sw(`data-lk="${esc(p.k)}" data-ln="${esc(p.name)}"`, !p.free, p.name || '訪客')}</div>`);
+  const n = live.lift.length + live.games.length;
+  $('lCount').textContent = `（${n} 個玩緊，${G.size} 隻遊戲；每 5 秒更新）`;
+  const html = [...G].sort((a, b) => b[1].length - a[1].length).map(([g, l]) => `<div class="lgame"><h3><span>${esc(g)}</span><span>${l.length} 人</span></h3>${l.join('')}</div>`).join('');
+  const fk = document.activeElement && $('lBody').contains(document.activeElement) ? document.activeElement.dataset : null, sel = fk && (fk.lm ? `[data-lm="${fk.lm}"]` : `[data-lk="${fk.lk}"]`);
+  $('lBody').innerHTML = (live.pgErr ? `<div class="warn">⚠️ 讀唔到 28 遊樂場嘅在線名單：${esc(live.pgErr)}（只顯示搭 Lift）</div>` : '') + (html || '<div class="sub">而家冇人玩緊</div>');
+  if (sel) $('lBody').querySelector(sel)?.focus();
+  $('lRules').classList.toggle('hidden', !live.rules.length); $('lRulesN').textContent = live.rules.length + ' 個';
+  $('lRulesB').innerHTML = live.rules.map(r => `<div class="lp"><div><b>${esc(r.name)}</b> <span class="sub">${r.k[0] === 'u' ? '28 帳戶' : '訪客（認嗰部機）'} · ${fmtT(r.at)} 設定</span></div>${sw(`data-lk="${esc(r.k)}" data-ln="${esc(r.name)}"`, !r.free, r.name)}<button class="s" data-lreset="${esc(r.k)}">還原預設</button></div>`).join('');
+}
+async function setLive(path, body, text) {
+  liveBusy++; let r; try { r = await call(path, body); } catch (e) { r = { err: e.message }; } liveBusy--;
+  msg($('lMsg'), r.err || text, !r.err); await loadLive(); if (body.op) refresh();
+}
+$('liveCard').addEventListener('change', e => {
+  const c = e.target.closest('input[role=switch]'); if (!c) return;
+  const need = c.checked, d = c.dataset; c.nextElementSibling.textContent = need ? '要小測' : '免小測';
+  if (d.lm) { const p = live.lift.find(x => x.id === +d.lm); return setLive('api/admin/action', { op: 'role', id: +d.lm, role: need ? 'player' : 'noquiz' }, `「${p ? p.name : ''}」而家${need ? '要' : '唔使'}小測，即刻生效`); }
+  setLive('api/admin/livequiz', { k: d.lk, name: d.ln, free: !need }, `「${d.ln || '訪客'}」而家${need ? '要' : '唔使'}小測，10 秒內生效`);
+});
+$('liveCard').addEventListener('click', e => { const b = e.target.closest('button[data-lreset]'); if (b) setLive('api/admin/livequiz', { k: b.dataset.lreset, free: null }, '已還原預設'); });
+setInterval(() => { if (!document.hidden) loadLive(); }, 5000);
+
 // ---------- 答題報告 ----------
 const KIND_N = { en: '📝 英文小測', math: '🧮 數學小測', vocab: '🔤 生字小測', school: '📚 數學堂', jail: '⛓ 監獄答題' };
 let rRows = [];
